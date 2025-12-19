@@ -1,0 +1,144 @@
+##############################################################################
+# SOAK / ENDURANCE TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Verify system stability over extended periods under sustained load
+#
+# Soak testing runs the system at typical production load for an extended
+# duration to identify issues that only appear over time, such as:
+# - Memory leaks
+# - Resource exhaustion
+# - Gradual performance degradation
+# - Database connection pool issues
+# - Disk space issues
+# - Log file growth problems
+#
+# Test Characteristics:
+# - Long duration (hours to days)
+# - Sustained moderate load
+# - Realistic usage patterns
+# - Continuous monitoring
+#
+# Expected Outcomes:
+# - Performance remains stable over time
+# - No memory leaks or resource exhaustion
+# - Response times don't degrade
+# - Error rates remain low and constant
+# - System can run indefinitely
+#
+# Duration: This example runs for 2 hours. For production, run 24-72 hours.
+#
+# Run: artillery run 04-soak-endurance-testing.yml
+# Monitor: Use monitoring tools (top, htop, prometheus) alongside Artillery
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Initial ramp-up to production load
+    - duration: 300  # 5 minutes
+      arrivalRate: 5
+      rampTo: 30
+      name: "Ramp-up - Reaching steady state"
+
+    # SOAK PERIOD: Maintain steady load for 2 hours (7200 seconds)
+    # For real soak tests, increase this to 24+ hours
+    - duration: 7200  # 2 hours = 7200 seconds
+      arrivalRate: 30
+      name: "Soak period - Sustained load (2 hours)"
+
+    # Note: For production soak tests, use longer durations:
+    # 24 hours = 86400 seconds
+    # 48 hours = 172800 seconds
+    # 72 hours = 259200 seconds
+
+    # Gradual wind-down
+    - duration: 300  # 5 minutes
+      arrivalRate: 30
+      rampTo: 5
+      name: "Wind-down - Gradual decrease"
+
+  # Strict thresholds for endurance testing
+  ensure:
+    maxErrorRate: 0.5        # Max 0.5% error rate
+    p95: 400                 # 95th percentile < 400ms
+    p99: 800                 # 99th percentile < 800ms
+
+  http:
+    timeout: 20
+
+  variables:
+    productIds: [1, 2, 3]
+
+  # Plugins for extended monitoring
+  plugins:
+    metrics-by-endpoint:
+      # Track metrics per endpoint to identify degradation patterns
+      stripQueryString: true
+
+scenarios:
+  # Realistic user behavior pattern 1: Casual browser (50%)
+  - name: "Casual Browser"
+    weight: 50
+    flow:
+      - get:
+          url: "/"
+      - get:
+          url: "/api/home"
+      - think: 5  # Read for 5 seconds
+      - get:
+          url: "/product/{{ $randomNumber(1, 3) }}"
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+      - think: 3
+      - get:
+          url: "/"  # Return to homepage
+
+  # Pattern 2: Fact reader (25%)
+  - name: "Fact Reader"
+    weight: 25
+    flow:
+      - get:
+          url: "/facts"
+      - get:
+          url: "/api/facts"
+      - think: 8  # Read facts for 8 seconds
+      - get:
+          url: "/"  # Navigate to shop
+
+  # Pattern 3: Product researcher (20%)
+  - name: "Product Researcher"
+    weight: 20
+    flow:
+      - get:
+          url: "/"
+      - get:
+          url: "/api/home"
+      - think: 2
+      - loop:
+          - get:
+              url: "/product/{{ $randomNumber(1, 3) }}"
+          - get:
+              url: "/api/product/{{ $randomNumber(1, 3) }}"
+          - think: 4
+        count: 3  # View 3 products
+
+  # Pattern 4: Quick visitor (5%)
+  - name: "Quick Visitor"
+    weight: 5
+    flow:
+      - get:
+          url: "/"
+      - get:
+          url: "/api/home"
+      - think: 1
+      # Bounce quickly
+
+  # Note: Monitor these metrics during soak test:
+  # - Memory usage (should not continuously increase)
+  # - CPU usage (should remain stable)
+  # - Response times (should not degrade over time)
+  # - Database connections (should not leak)
+  # - File descriptors (should not accumulate)
+  # - Disk space (logs shouldn't fill up disk)
+  # - Thread count (should remain stable)

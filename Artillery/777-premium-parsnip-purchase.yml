@@ -1,0 +1,210 @@
+##############################################################################
+# PREMIUM PARSNIP PURCHASE TEST - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Test authenticated user flow for purchasing premium parsnip
+#
+# This test simulates authenticated users logging in, viewing the exclusive
+# premium parsnip product, and completing purchases. It tests:
+# - Authentication endpoint performance under load
+# - Token-based authorization
+# - Protected product endpoint (/api/product/parsnip)
+# - Purchase flow completion
+#
+# Test Characteristics:
+# - Users login with admin credentials
+# - Capture and use authentication tokens
+# - Access protected premium parsnip endpoint
+# - Complete purchase transactions
+#
+# Expected Outcomes:
+# - Successful authentication and token generation
+# - Authorized access to premium products
+# - Successful purchase completions
+# - Proper error handling for auth failures
+#
+# Run: artillery run 777-premium-parsnip-purchase.yml
+# Report: artillery run --output premium-report.json 777-premium-parsnip-purchase.yml && artillery report premium-report.json
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Warm-up: Light authenticated traffic
+    - duration: 30
+      arrivalRate: 2
+      name: "Warm-up - Light authenticated load"
+
+    # Ramp-up: Gradually increase authenticated users
+    - duration: 60
+      arrivalRate: 5
+      rampTo: 15
+      name: "Ramp-up - Increasing authenticated users"
+
+    # Sustained load: Maintain steady authenticated traffic
+    - duration: 120
+      arrivalRate: 15
+      name: "Sustained load - Steady premium purchases"
+
+    # Peak load: Test auth system under higher load
+    - duration: 60
+      arrivalRate: 15
+      rampTo: 30
+      name: "Peak load - Maximum authenticated traffic"
+
+    # Cool-down: Gradual decrease
+    - duration: 30
+      arrivalRate: 30
+      rampTo: 5
+      name: "Cool-down - Gradual decrease"
+
+  # Performance thresholds
+  ensure:
+    maxErrorRate: 2          # Allow 2% error rate for auth failures
+    p95: 800                 # 95th percentile response time < 800ms
+    p99: 1500                # 99th percentile response time < 1500ms
+
+  # HTTP configuration
+  http:
+    timeout: 10              # 10 second timeout
+
+  # Variables for test data
+  variables:
+    username: "admin"
+    password: "admin"
+
+scenarios:
+  # Scenario 1: Complete premium parsnip purchase flow (70% of users)
+  - name: "Premium Parsnip Purchase"
+    weight: 70
+    flow:
+      # Step 1: Login and capture token
+      - post:
+          url: "/api/login"
+          json:
+            username: "{{ username }}"
+            password: "{{ password }}"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+            - json: "$.success"
+              as: "loginSuccess"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: token
+            - hasProperty: success
+
+      - think: 1  # Brief pause after login
+
+      # Step 2: Fetch premium parsnip details (authenticated request)
+      - get:
+          url: "/api/product/parsnip"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          capture:
+            - json: "$.id"
+              as: "productId"
+            - json: "$.name"
+              as: "productName"
+            - json: "$.price"
+              as: "productPrice"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: id
+            - hasProperty: name
+            - hasProperty: price
+            - hasProperty: exclusive
+
+      - think: 2  # User reviews product details
+
+      # Step 3: Complete purchase
+      - post:
+          url: "/api/purchase"
+          json:
+            productId: "{{ productId }}"
+            productName: "{{ productName }}"
+            price: "{{ productPrice }}"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: success
+            - hasProperty: purchaseCount
+
+      - think: 1  # Brief pause after purchase
+
+  # Scenario 2: Browse premium parsnip without purchasing (20% of users)
+  - name: "Browse Premium Parsnip"
+    weight: 20
+    flow:
+      # Login
+      - post:
+          url: "/api/login"
+          json:
+            username: "{{ username }}"
+            password: "{{ password }}"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+          expect:
+            - statusCode: 200
+
+      - think: 1
+
+      # View premium parsnip
+      - get:
+          url: "/api/product/parsnip"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - think: 3  # User reads details but doesn't purchase
+
+  # Scenario 3: Multiple purchases by same user (10% of users)
+  - name: "Repeat Premium Purchases"
+    weight: 10
+    flow:
+      # Login once
+      - post:
+          url: "/api/login"
+          json:
+            username: "{{ username }}"
+            password: "{{ password }}"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+          expect:
+            - statusCode: 200
+
+      # Make multiple purchases using same token
+      - loop:
+          - get:
+              url: "/api/product/parsnip"
+              headers:
+                Authorization: "Bearer {{ authToken }}"
+              capture:
+                - json: "$.id"
+                  as: "productId"
+                - json: "$.name"
+                  as: "productName"
+                - json: "$.price"
+                  as: "productPrice"
+              expect:
+                - statusCode: 200
+
+          - think: 1
+
+          - post:
+              url: "/api/purchase"
+              json:
+                productId: "{{ productId }}"
+                productName: "{{ productName }}"
+                price: "{{ productPrice }}"
+              expect:
+                - statusCode: 200
+
+          - think: 2
+        count: 3  # Make 3 purchases

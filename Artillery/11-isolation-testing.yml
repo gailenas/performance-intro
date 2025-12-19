@@ -1,0 +1,269 @@
+##############################################################################
+# ISOLATION TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Test individual components/endpoints in isolation
+#
+# Isolation testing focuses on individual components or endpoints to:
+# - Identify performance characteristics of specific features
+# - Isolate bottlenecks to specific components
+# - Understand component-level capacity
+# - Test without interference from other components
+# - Validate individual service SLAs
+#
+# Test Characteristics:
+# - Focus on one endpoint/component at a time
+# - High load on isolated component
+# - Separate test runs for each component
+# - Detailed metrics per component
+#
+# Expected Outcomes:
+# - Individual component performance baselines
+# - Identification of slowest components
+# - Component-specific capacity limits
+# - Understanding of performance isolation
+#
+# Run each test separately:
+# - artillery run 11-isolation-testing.yml -e homepage
+# - artillery run 11-isolation-testing.yml -e products
+# - artillery run 11-isolation-testing.yml -e facts
+# - artillery run 11-isolation-testing.yml -e api-only
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  # Default environment (if none specified)
+  phases:
+    - duration: 180
+      arrivalRate: 50
+      name: "Default isolation test"
+
+  http:
+    timeout: 20
+
+  variables:
+    productIds: [1, 2, 3]
+
+  ensure:
+    maxErrorRate: 1
+    p95: 400
+    p99: 800
+
+  # Environment-specific test configurations
+  environments:
+    # Test 1: Homepage isolation
+    homepage:
+      phases:
+        - duration: 60
+          arrivalRate: 20
+          name: "Homepage warm-up"
+        - duration: 300
+          arrivalRate: 50
+          rampTo: 200
+          name: "Homepage isolation test - ramp to 200 users/sec"
+        - duration: 180
+          arrivalRate: 200
+          name: "Homepage sustained load"
+      scenarios:
+        - name: "Homepage Only"
+          flow:
+            - get:
+                url: "/"
+                name: "GET_Homepage"
+            - get:
+                url: "/api/home"
+                name: "GET_API_Home"
+
+    # Test 2: Product pages isolation
+    products:
+      phases:
+        - duration: 60
+          arrivalRate: 20
+          name: "Products warm-up"
+        - duration: 300
+          arrivalRate: 50
+          rampTo: 200
+          name: "Products isolation test - ramp to 200 users/sec"
+        - duration: 180
+          arrivalRate: 200
+          name: "Products sustained load"
+      scenarios:
+        - name: "Product Pages Only"
+          flow:
+            - get:
+                url: "/product/{{ $randomNumber(1, 3) }}"
+                name: "GET_Product_Page"
+            - get:
+                url: "/api/product/{{ $randomNumber(1, 3) }}"
+                name: "GET_API_Product"
+
+    # Test 3: Facts page isolation
+    facts:
+      phases:
+        - duration: 60
+          arrivalRate: 20
+          name: "Facts warm-up"
+        - duration: 300
+          arrivalRate: 50
+          rampTo: 200
+          name: "Facts isolation test - ramp to 200 users/sec"
+        - duration: 180
+          arrivalRate: 200
+          name: "Facts sustained load"
+      scenarios:
+        - name: "Facts Page Only"
+          flow:
+            - get:
+                url: "/facts"
+                name: "GET_Facts_Page"
+            - get:
+                url: "/api/facts"
+                name: "GET_API_Facts"
+
+    # Test 4: API endpoints only (no HTML rendering)
+    api-only:
+      phases:
+        - duration: 60
+          arrivalRate: 30
+          name: "API warm-up"
+        - duration: 300
+          arrivalRate: 100
+          rampTo: 500
+          name: "API isolation test - ramp to 500 users/sec"
+        - duration: 180
+          arrivalRate: 500
+          name: "API sustained load"
+      scenarios:
+        - name: "API Endpoints Only"
+          weight: 40
+          flow:
+            - get:
+                url: "/api/home"
+                name: "GET_API_Home"
+        - name: "Product API"
+          weight: 30
+          flow:
+            - get:
+                url: "/api/product/{{ $randomNumber(1, 3) }}"
+                name: "GET_API_Product"
+        - name: "Facts API"
+          weight: 30
+          flow:
+            - get:
+                url: "/api/facts"
+                name: "GET_API_Facts"
+
+    # Test 5: Static assets only
+    static:
+      phases:
+        - duration: 60
+          arrivalRate: 50
+          name: "Static warm-up"
+        - duration: 300
+          arrivalRate: 200
+          rampTo: 1000
+          name: "Static isolation test - ramp to 1000 users/sec"
+        - duration: 180
+          arrivalRate: 1000
+          name: "Static sustained load"
+      scenarios:
+        - name: "Static Pages Only"
+          flow:
+            - get:
+                url: "/"
+                name: "GET_Homepage_HTML"
+            - get:
+                url: "/facts"
+                name: "GET_Facts_HTML"
+            - get:
+                url: "/product/1"
+                name: "GET_Product_HTML"
+
+    # Test 6: Single product endpoint (maximum isolation)
+    single-product:
+      phases:
+        - duration: 60
+          arrivalRate: 50
+          name: "Single product warm-up"
+        - duration: 300
+          arrivalRate: 100
+          rampTo: 500
+          name: "Single product isolation - ramp to 500 users/sec"
+        - duration: 180
+          arrivalRate: 500
+          name: "Single product sustained"
+      scenarios:
+        - name: "Product 1 API Only"
+          flow:
+            - get:
+                url: "/api/product/1"
+                name: "GET_API_Product_1"
+                expect:
+                  - statusCode: 200
+                  - hasProperty: id
+
+  plugins:
+    metrics-by-endpoint: {}
+
+  # ISOLATION TESTING GUIDE:
+  #
+  # 1. Running Isolated Tests:
+  #    Test each component separately to understand individual performance:
+  #
+  #    artillery run 11-isolation-testing.yml -e homepage --output homepage-isolated.json
+  #    artillery run 11-isolation-testing.yml -e products --output products-isolated.json
+  #    artillery run 11-isolation-testing.yml -e facts --output facts-isolated.json
+  #    artillery run 11-isolation-testing.yml -e api-only --output api-isolated.json
+  #
+  # 2. Analyzing Isolated Results:
+  #    Compare performance across components:
+  #
+  #    Homepage:       p95=250ms, max_capacity=180 users/sec
+  #    Products:       p95=320ms, max_capacity=150 users/sec  ← Slowest!
+  #    Facts:          p95=180ms, max_capacity=220 users/sec
+  #    API-only:       p95=90ms,  max_capacity=450 users/sec
+  #
+  #    Conclusion: Product pages are the bottleneck
+  #
+  # 3. Identifying Bottlenecks:
+  #    If one component performs worse in isolation:
+  #    - Database query optimization needed
+  #    - Algorithm inefficiency
+  #    - External API dependency
+  #    - Resource-intensive operation
+  #
+  # 4. Comparing Isolated vs. Mixed Load:
+  #    Run mixed load test, then compare:
+  #
+  #    API in isolation:    p95=90ms
+  #    API in mixed load:   p95=280ms
+  #
+  #    Difference indicates resource contention with other components
+  #
+  # 5. Use Cases for Isolation Testing:
+  #
+  #    a) New Feature Performance:
+  #       - Test new endpoint in isolation before deploying
+  #       - Ensure it doesn't degrade overall performance
+  #
+  #    b) Optimization Validation:
+  #       - Before optimization: Product API p95=320ms (isolated)
+  #       - After optimization:  Product API p95=120ms (isolated)
+  #       - Confirms optimization worked without interference
+  #
+  #    c) Microservices Architecture:
+  #       - Test each microservice independently
+  #       - Establish SLAs per service
+  #       - Identify which service needs scaling
+  #
+  #    d) A/B Testing Performance:
+  #       - Test algorithm A in isolation
+  #       - Test algorithm B in isolation
+  #       - Compare without confounding factors
+  #
+  # 6. Best Practices:
+  #    - Always run isolation tests before mixed tests
+  #    - Document baseline for each component
+  #    - Re-run isolation tests after major changes
+  #    - Use isolation tests for performance regression detection
+  #    - Combine with profiling tools for deeper analysis

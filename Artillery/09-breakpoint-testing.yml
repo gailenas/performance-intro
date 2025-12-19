@@ -1,0 +1,165 @@
+##############################################################################
+# BREAKPOINT TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Find the exact point where the system breaks or fails
+#
+# Breakpoint testing (also called "limit testing") pushes the system to
+# absolute failure to identify:
+# - Exact failure threshold
+# - Failure mode and behavior
+# - System recovery capabilities
+# - Error handling under extreme conditions
+#
+# Test Characteristics:
+# - Aggressive, continuous load increase
+# - No upper limit - test until failure
+# - Monitor for crashes, timeouts, errors
+# - Document failure symptoms
+#
+# Expected Outcomes:
+# - Identify exact breaking point
+# - Understand failure mode (graceful vs catastrophic)
+# - Document error messages at failure
+# - Measure recovery time after failure
+#
+# WARNING: This test is designed to break your system. Run in test environment only!
+#
+# Run: artillery run 09-breakpoint-testing.yml
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Start at reasonable load
+    - duration: 60
+      arrivalRate: 50
+      name: "Starting point - 50 users/sec"
+
+    # Aggressive ramp: 50 -> 200
+    - duration: 120
+      arrivalRate: 50
+      rampTo: 200
+      name: "Ramp 1: 50 -> 200 users/sec"
+
+    # Continue pushing: 200 -> 500
+    - duration: 120
+      arrivalRate: 200
+      rampTo: 500
+      name: "Ramp 2: 200 -> 500 users/sec"
+
+    # Further increase: 500 -> 1000
+    - duration: 120
+      arrivalRate: 500
+      rampTo: 1000
+      name: "Ramp 3: 500 -> 1000 users/sec"
+
+    # Extreme load: 1000 -> 2000
+    - duration: 120
+      arrivalRate: 1000
+      rampTo: 2000
+      name: "Ramp 4: 1000 -> 2000 users/sec"
+
+    # Beyond extreme: 2000 -> 5000
+    - duration: 120
+      arrivalRate: 2000
+      rampTo: 5000
+      name: "Ramp 5: 2000 -> 5000 users/sec"
+
+    # Maximum pressure: 5000 -> 10000
+    - duration: 120
+      arrivalRate: 5000
+      rampTo: 10000
+      name: "Ramp 6: 5000 -> 10000 users/sec (BREAKPOINT EXPECTED)"
+
+    # If still alive: 10000 sustained
+    - duration: 60
+      arrivalRate: 10000
+      name: "Sustain 10000 users/sec (if reached)"
+
+  http:
+    timeout: 60  # Very long timeout to differentiate slow vs failed
+
+  # No thresholds - we want to see it fail
+  # ensure: {}  # Commented out - allow all errors
+
+  variables:
+    productIds: [1, 2, 3]
+
+scenarios:
+  # Simple, fast operations to maximize load
+  - name: "Rapid API Calls"
+    weight: 80
+    flow:
+      - get:
+          url: "/api/home"
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+
+  # Page loads for realistic mixed load
+  - name: "Page Loads"
+    weight: 20
+    flow:
+      - get:
+          url: "/"
+
+  # BREAKPOINT TESTING INSTRUCTIONS:
+  #
+  # 1. Pre-Test Preparation:
+  #    - Run in isolated test environment (NOT production!)
+  #    - Set up comprehensive monitoring:
+  #      * CPU, memory, disk, network metrics
+  #      * Application logs with timestamps
+  #      * System logs (dmesg, syslog)
+  #      * Process monitoring (ps, top output)
+  #    - Have recovery plan ready
+  #    - Document baseline resource state
+  #
+  # 2. During Test - Watch For:
+  #    - Error rate progression (1% -> 5% -> 25% -> 100%)
+  #    - Response time explosion (200ms -> 2s -> 20s -> timeout)
+  #    - Resource saturation:
+  #      * CPU pegged at 100%
+  #      * Memory exhaustion / OOM killer
+  #      * File descriptor exhaustion
+  #      * Port exhaustion
+  #      * Network saturation
+  #    - Application crashes or restarts
+  #    - Connection refused errors
+  #    - Database connection failures
+  #
+  # 3. Identify Breakpoint:
+  #    Example findings:
+  #    - "At 1,850 users/sec, error rate jumped from 2% to 45%"
+  #    - "At 2,100 users/sec, server became unresponsive"
+  #    - "At 3,500 users/sec, application crashed with OOM"
+  #    - "At 1,200 users/sec, database connection pool saturated"
+  #
+  # 4. Analyze Failure Mode:
+  #    Graceful degradation:
+  #      - Errors increase gradually
+  #      - Some requests still succeed
+  #      - System responds (slowly)
+  #      - Recovery is quick after load reduction
+  #
+  #    Catastrophic failure:
+  #      - Sudden jump to 100% errors
+  #      - Complete unresponsiveness
+  #      - Process crashes
+  #      - Requires manual intervention
+  #
+  # 5. Document Results:
+  #    - Breakpoint threshold: "~2,000 users/sec"
+  #    - Primary bottleneck: "Database connection pool (max 100 connections)"
+  #    - Failure symptoms: "Connection timeout errors, 503 responses"
+  #    - Failure mode: "Graceful degradation"
+  #    - Recovery time: "30 seconds after load reduction"
+  #    - Mitigation: "Increase connection pool to 500, add connection pooler"
+  #
+  # 6. Use Breakpoint Data For:
+  #    - Setting capacity limits (breakpoint * 0.5 = safe capacity)
+  #    - Capacity planning (know your absolute ceiling)
+  #    - Auto-scaling triggers (scale before breakpoint)
+  #    - Rate limiting configuration
+  #    - Circuit breaker thresholds
+  #    - Load balancer health check tuning

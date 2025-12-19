@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product Details</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #fff5e6;
+        }
+        h1 {
+            color: #ff6600;
+            text-align: center;
+        }
+        nav {
+            margin: 20px 0;
+            text-align: center;
+        }
+        nav a {
+            color: #ff6600;
+            text-decoration: none;
+            font-weight: bold;
+            margin: 0 15px;
+        }
+        nav a:hover {
+            text-decoration: underline;
+        }
+        #loading {
+            text-align: center;
+            color: #ff6600;
+            padding: 50px;
+        }
+        .product-detail {
+            background-color: white;
+            border: 2px solid #ff6600;
+            border-radius: 8px;
+            padding: 30px;
+            margin: 30px 0;
+        }
+        .product-name {
+            font-size: 2em;
+            font-weight: bold;
+            color: #ff6600;
+            margin-bottom: 10px;
+        }
+        .product-price {
+            font-size: 2.5em;
+            font-weight: bold;
+            color: #333;
+            margin: 20px 0;
+        }
+        .product-description {
+            font-size: 1.1em;
+            color: #666;
+            margin: 20px 0;
+            line-height: 1.6;
+        }
+        .product-info {
+            background-color: #fff5e6;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .product-info-item {
+            margin: 10px 0;
+            font-size: 1em;
+        }
+        .product-info-label {
+            font-weight: bold;
+            color: #ff6600;
+        }
+        .stock-status {
+            display: inline-block;
+            padding: 5px 15px;
+            background-color: #4CAF50;
+            color: white;
+            border-radius: 3px;
+            font-weight: bold;
+        }
+        .buy-section {
+            text-align: center;
+            margin: 30px 0;
+        }
+        .buy-button {
+            background-color: #ff6600;
+            color: white;
+            border: none;
+            padding: 15px 50px;
+            font-size: 1.2em;
+            font-weight: bold;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .buy-button:hover {
+            background-color: #cc5200;
+        }
+        .buy-button:active {
+            background-color: #993d00;
+        }
+        .back-link {
+            display: block;
+            text-align: center;
+            margin: 20px 0;
+            color: #ff6600;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .error {
+            text-align: center;
+            color: red;
+            padding: 50px;
+        }
+        .purchase-counter {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background-color: #ff6600;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 25px;
+            font-weight: bold;
+            font-size: 1.1em;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+            z-index: 1000;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            max-width: 300px;
+        }
+        .purchase-counter:hover {
+            background-color: #cc5200;
+        }
+        .purchase-counter-label {
+            font-size: 0.9em;
+            margin-right: 5px;
+        }
+        .purchase-details {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(255, 255, 255, 0.3);
+            font-size: 0.9em;
+            display: none;
+        }
+        .purchase-details.expanded {
+            display: block;
+        }
+        .purchase-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+            padding: 3px 0;
+        }
+        .purchase-item-name {
+            flex: 1;
+        }
+        .purchase-item-count {
+            margin-left: 10px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="purchase-counter" onclick="togglePurchaseDetails()">
+        <div>
+            <span class="purchase-counter-label">Total Purchases:</span>
+            <span id="purchaseCount">0</span>
+        </div>
+        <div id="purchaseDetails" class="purchase-details"></div>
+    </div>
+
+    <nav>
+        <a href="/">Shop</a>
+        <a href="/facts">Carrot Facts</a>
+    </nav>
+
+    <div id="content">
+        <p id="loading">Loading product details...</p>
+    </div>
+
+    <script>
+        // Toggle purchase details expansion
+        function togglePurchaseDetails() {
+            const details = document.getElementById('purchaseDetails');
+            details.classList.toggle('expanded');
+        }
+
+        // Fetch and display current purchase count and breakdown
+        function updatePurchaseCount() {
+            fetch('/api/purchase-count')
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('purchaseCount').textContent = data.purchaseCount;
+
+                    // Update purchase details breakdown
+                    const detailsDiv = document.getElementById('purchaseDetails');
+                    if (data.purchases && data.purchases.length > 0) {
+                        let detailsHTML = '';
+                        data.purchases.forEach(purchase => {
+                            detailsHTML += `
+                                <div class="purchase-item">
+                                    <span class="purchase-item-name">${purchase.name}</span>
+                                    <span class="purchase-item-count">×${purchase.count}</span>
+                                </div>
+                            `;
+                        });
+                        detailsDiv.innerHTML = detailsHTML;
+                    } else {
+                        detailsDiv.innerHTML = '<div style="text-align: center; opacity: 0.7;">No purchases yet</div>';
+                    }
+                })
+                .catch(error => {
+                    console.error('Error fetching purchase count:', error);
+                });
+        }
+
+        // Load purchase count on page load
+        updatePurchaseCount();
+
+        // Get product ID from URL
+        const pathParts = window.location.pathname.split('/');
+        const productId = pathParts[pathParts.length - 1];
+
+        // Fetch product details from API
+        fetch(`/api/product/${productId}`)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Product not found');
+                }
+                return response.json();
+            })
+            .then(product => {
+                // Build product detail page
+                let productHTML = `
+                    <div class="product-detail">
+                        <div class="product-name">${product.name}</div>
+                        <div class="product-price">${product.currency}${product.price.toFixed(2)}</div>
+
+                        <div class="product-description">
+                            ${product.fullDescription}
+                        </div>
+
+                        <div class="product-info">
+                            <div class="product-info-item">
+                                <span class="product-info-label">Weight:</span> ${product.weight}
+                            </div>
+                            <div class="product-info-item">
+                                <span class="product-info-label">Origin:</span> ${product.origin}
+                            </div>
+                            <div class="product-info-item">
+                                <span class="product-info-label">Status:</span>
+                                <span class="stock-status">${product.inStock ? 'In Stock' : 'Out of Stock'}</span>
+                            </div>
+                        </div>
+
+                        <div class="buy-section">
+                            <button class="buy-button" onclick="buyProduct(${product.id}, '${product.name}', ${product.price})">
+                                Add to Cart - ${product.currency}${product.price.toFixed(2)}
+                            </button>
+                        </div>
+                    </div>
+
+                    <a href="/" class="back-link">← Back to Shop</a>
+                `;
+
+                document.getElementById('content').innerHTML = productHTML;
+                document.title = `${product.name} - Carrot Shop`;
+            })
+            .catch(error => {
+                document.getElementById('content').innerHTML = `
+                    <div class="error">
+                        <h2>Product Not Found</h2>
+                        <p>Sorry, we couldn't find the product you're looking for.</p>
+                        <a href="/" class="back-link">← Back to Shop</a>
+                    </div>
+                `;
+                console.error('Error:', error);
+            });
+
+        // Buy product function - calls API to track purchase
+        function buyProduct(id, name, price) {
+            fetch('/api/purchase', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ productId: id, productName: name, price: price })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    console.log(`Purchase tracked! Total purchases: ${data.purchaseCount}`);
+                    // Update the counter and breakdown
+                    updatePurchaseCount();
+                }
+            })
+            .catch(error => {
+                console.error('Error tracking purchase:', error);
+            });
+        }
+    </script>
+</body>
+</html>

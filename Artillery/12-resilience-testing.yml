@@ -1,0 +1,241 @@
+##############################################################################
+# RESILIENCE TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Test system recovery and stability under adverse conditions
+#
+# Resilience testing evaluates the system's ability to:
+# - Recover from failures
+# - Handle degraded performance gracefully
+# - Maintain availability during partial failures
+# - Self-heal after issues resolve
+# - Provide meaningful error messages
+#
+# Test Characteristics:
+# - Continuous load during disruptions
+# - Multiple failure scenarios
+# - Monitor recovery behavior
+# - Measure time to recovery
+#
+# Expected Outcomes:
+# - System continues operating during issues
+# - Graceful degradation when components fail
+# - Quick recovery when issues resolve
+# - No cascading failures
+# - Proper error handling and user feedback
+#
+# Note: This test requires manual intervention to simulate failures.
+# Use in conjunction with chaos engineering tools.
+#
+# Run: artillery run 12-resilience-testing.yml
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Establish baseline - normal operations
+    - duration: 120
+      arrivalRate: 30
+      name: "Baseline - Normal operations"
+
+    # During this phase: MANUALLY INTRODUCE FAILURE
+    # (restart server, kill process, disconnect network, etc.)
+    - duration: 180
+      arrivalRate: 30
+      name: "FAILURE PHASE - Introduce disruption manually"
+
+    # Recovery phase - measure how quickly system recovers
+    - duration: 240
+      arrivalRate: 30
+      name: "Recovery phase - Monitor restoration"
+
+    # Verify full recovery
+    - duration: 120
+      arrivalRate: 30
+      name: "Verification - Confirm full recovery"
+
+  http:
+    timeout: 30  # Longer timeout for degraded performance
+
+  # Allow errors during failure phases
+  ensure:
+    maxErrorRate: 50  # Allow high error rate during failures
+
+  variables:
+    productIds: [1, 2, 3]
+
+  plugins:
+    metrics-by-endpoint: {}
+
+scenarios:
+  # Standard workflow to test during failures
+  - name: "Standard User Flow"
+    weight: 50
+    flow:
+      - get:
+          url: "/"
+          capture:
+            - json: "$.title"
+              as: "title"
+              ifMissing: "ignore"
+      - get:
+          url: "/api/home"
+          expect:
+            # Use ifMissing to handle graceful degradation
+            - statusCode: [200, 500, 502, 503, 504]
+      - think: 2
+      - get:
+          url: "/product/{{ $randomNumber(1, 3) }}"
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+
+  # API-focused workflow
+  - name: "API Workflow"
+    weight: 30
+    flow:
+      - get:
+          url: "/api/home"
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+      - get:
+          url: "/api/facts"
+
+  # Simple health check pattern
+  - name: "Health Check Pattern"
+    weight: 20
+    flow:
+      - get:
+          url: "/"
+
+  # RESILIENCE TESTING SCENARIOS:
+  #
+  # Scenario 1: Server Restart Resilience
+  # ======================================
+  # Test Plan:
+  # 1. Start Artillery test
+  # 2. After 2 minutes (during FAILURE PHASE), restart the server:
+  #    - Stop: Ctrl+C on server terminal
+  #    - Wait: 10 seconds
+  #    - Start: npm start
+  # 3. Observe Artillery metrics
+  #
+  # Expected Behavior:
+  # - Error rate spikes to ~100% during restart
+  # - Recovery within 10-30 seconds
+  # - Response times return to baseline
+  # - No permanent degradation
+  #
+  # Metrics to Check:
+  # - Time to first successful request after restart
+  # - Error rate during downtime
+  # - Response time after recovery
+  #
+  #
+  # Scenario 2: Network Disruption Resilience
+  # ==========================================
+  # Test Plan:
+  # 1. Start Artillery test
+  # 2. During FAILURE PHASE, simulate network issues:
+  #    Linux: sudo tc qdisc add dev eth0 root netem delay 2000ms loss 50%
+  #    (Add 2s latency and 50% packet loss)
+  # 3. After 1 minute, remove disruption:
+  #    Linux: sudo tc qdisc del dev eth0 root
+  #
+  # Expected Behavior:
+  # - Increased timeouts and errors during disruption
+  # - Some requests still succeed (resilience)
+  # - Quick recovery when network restored
+  # - Client-side retry logic works
+  #
+  #
+  # Scenario 3: Resource Exhaustion Resilience
+  # ===========================================
+  # Test Plan:
+  # 1. Start Artillery test
+  # 2. During FAILURE PHASE, consume resources:
+  #    CPU: stress-ng --cpu 8 --timeout 60s
+  #    Memory: stress-ng --vm 4 --vm-bytes 2G --timeout 60s
+  # 3. Observe system behavior
+  #
+  # Expected Behavior:
+  # - Response times increase but don't timeout
+  # - Error rate stays reasonable (<10%)
+  # - System doesn't crash
+  # - Recovery after resource freed
+  #
+  #
+  # Scenario 4: Dependency Failure Resilience
+  # ==========================================
+  # (For systems with external dependencies)
+  # Test Plan:
+  # 1. If your app uses external services (DB, cache, API):
+  # 2. Disable dependency during FAILURE PHASE
+  # 3. Observe fallback behavior
+  #
+  # Expected Behavior:
+  # - Fallback to cached data
+  # - Graceful error messages
+  # - Partial functionality maintained
+  # - Recovery when dependency restored
+  #
+  #
+  # Scenario 5: Slow Response Resilience
+  # =====================================
+  # Test Plan:
+  # 1. Artificially slow down server during FAILURE PHASE:
+  #    - Add sleep() to endpoints
+  #    - Use traffic shaping to add latency
+  # 2. Observe client behavior
+  #
+  # Expected Behavior:
+  # - Requests don't cascade and pile up
+  # - Timeouts occur appropriately
+  # - System doesn't crash from backlog
+  # - Quick recovery when speed restored
+  #
+  #
+  # RESILIENCE METRICS TO MEASURE:
+  #
+  # 1. Recovery Time Objective (RTO):
+  #    - Time from failure to full recovery
+  #    - Target: < 30 seconds for server restart
+  #
+  # 2. Error Budget During Failure:
+  #    - Acceptable error rate during disruption
+  #    - Target: < 100% (some requests should succeed)
+  #
+  # 3. Mean Time To Recovery (MTTR):
+  #    - Average time to restore normal operations
+  #    - Calculate over multiple test runs
+  #
+  # 4. Graceful Degradation Score:
+  #    - Percentage of functionality available during failure
+  #    - Target: > 50% for critical paths
+  #
+  # 5. Cascading Failure Prevention:
+  #    - Verify failures don't spread to other components
+  #    - Check: Circuit breakers activate
+  #    - Check: Bulkheads contain failures
+  #
+  #
+  # RESILIENCE IMPROVEMENTS TO TEST:
+  #
+  # 1. Circuit Breakers:
+  #    - Should open after threshold failures
+  #    - Should close after successful probes
+  #
+  # 2. Retry Logic:
+  #    - Retries with exponential backoff
+  #    - Max retry limits respected
+  #
+  # 3. Timeouts:
+  #    - Appropriate timeout values
+  #    - No indefinite hangs
+  #
+  # 4. Health Checks:
+  #    - Load balancer removes unhealthy instances
+  #    - Adds back when healthy
+  #
+  # 5. Graceful Shutdown:
+  #    - In-flight requests complete
+  #    - No abrupt connection termination

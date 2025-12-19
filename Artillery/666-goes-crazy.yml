@@ -1,0 +1,184 @@
+##############################################################################
+# RAMP-UP LOAD TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Test system behavior under rapidly increasing load
+#
+# This test simulates a spike scenario where users arrive in waves,
+# ramping up quickly to high load levels. This helps identify:
+# - Breaking points under stress
+# - System behavior during traffic spikes
+# - Auto-scaling effectiveness
+# - Resource bottlenecks
+#
+# Test Characteristics:
+# - Duration: 2 minutes
+# - Ramp pattern: 100 → 300 → 1000 → 5000 users
+# - Changes every 30 seconds
+# - Aggressive load increase
+#
+# Expected Outcomes:
+# - Identify maximum capacity
+# - Observe degradation patterns
+# - Test system recovery
+# - Find performance bottlenecks
+#
+# Run: artillery run 01-ramp-up-testing.yml
+# Time: 2 minutes
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Phase 1: Warm-up - 100 users/second
+    - duration: 30
+      arrivalRate: 100
+      name: "Phase 1 - Warm-up (100 users/sec)"
+
+    # Phase 2: First spike - 300 users/second
+    - duration: 30
+      arrivalRate: 300
+      name: "Phase 2 - First spike (300 users/sec)"
+
+    # Phase 3: High load - 1000 users/second
+    - duration: 30
+      arrivalRate: 1000
+      name: "Phase 3 - High load (1000 users/sec)"
+
+    # Phase 4: Peak load - 5000 users/second
+    - duration: 30
+      arrivalRate: 5000
+      name: "Phase 4 - Peak load (5000 users/sec)"
+
+  # Performance thresholds - expect some degradation at high load
+  ensure:
+    maxErrorRate: 5          # Allow up to 5% error rate under extreme load
+    p95: 2000                # 95th percentile response time
+    p99: 5000                # 99th percentile response time
+
+  http:
+    timeout: 15
+
+  variables:
+    productIds: [1, 2, 3]
+
+scenarios:
+  # Scenario 1: Homepage visits
+  - name: "Homepage Visit"
+    weight: 30
+    flow:
+      - get:
+          url: "/"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/home"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+  # Scenario 2: Product browsing
+  - name: "Product Browsing"
+    weight: 40
+    flow:
+      - get:
+          url: "/product/{{ $randomNumber(1, 3) }}"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+  # Scenario 3: Facts page
+  - name: "Facts Page Visit"
+    weight: 20
+    flow:
+      - get:
+          url: "/facts"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/facts"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+  # Scenario 4: Complete user journey
+  - name: "Full User Journey"
+    weight: 10
+    flow:
+      # Start at homepage
+      - get:
+          url: "/"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/home"
+          expect:
+            - statusCode: 200
+
+      # View facts
+      - get:
+          url: "/facts"
+          expect:
+            - statusCode: 200
+
+      # Browse multiple products
+      - get:
+          url: "/product/1"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/product/2"
+          expect:
+            - statusCode: 200
+
+      # Return to homepage
+      - get:
+          url: "/"
+          expect:
+            - statusCode: 200
+
+  # RAMP-UP TESTING BEST PRACTICES:
+  #
+  # 1. Purpose of Ramp-Up Tests:
+  #    ✓ Find system breaking point
+  #    ✓ Test auto-scaling behavior
+  #    ✓ Identify resource bottlenecks
+  #    ✓ Validate load balancer performance
+  #    ✓ Test circuit breakers and failsafes
+  #
+  # 2. What to Monitor:
+  #    ✓ Response times per phase
+  #    ✓ Error rates as load increases
+  #    ✓ CPU and memory usage
+  #    ✓ Database connection pool
+  #    ✓ Network bandwidth
+  #    ✓ Auto-scaling triggers
+  #
+  # 3. Expected Patterns:
+  #    - Response times should increase gradually
+  #    - Error rates should remain low until breaking point
+  #    - System should recover when load decreases
+  #    - Resources should scale appropriately
+  #
+  # 4. Red Flags:
+  #    ✗ Errors appearing at low load (100-300 users)
+  #    ✗ Linear increase in response time
+  #    ✗ System doesn't recover after spike
+  #    ✗ Memory leaks (increasing memory usage)
+  #    ✗ Connection pool exhaustion
+  #
+  # 5. Analysis Tips:
+  #    - Compare metrics across phases
+  #    - Identify which phase causes degradation
+  #    - Check if bottleneck is CPU, memory, or I/O
+  #    - Review application logs for errors
+  #    - Analyze database slow query logs

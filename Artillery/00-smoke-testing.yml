@@ -1,0 +1,272 @@
+##############################################################################
+# SMOKE TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Quick validation that basic functionality works
+#
+# Smoke testing (also called "build verification testing") is a quick,
+# lightweight test to verify that the most critical functions work.
+# This is typically the FIRST test to run.
+#
+# Test Characteristics:
+# - Very low load (1-5 users)
+# - Short duration (1-3 minutes)
+# - Tests all critical paths
+# - Quick pass/fail determination
+# - Run before other performance tests
+#
+# Expected Outcomes:
+# - All endpoints return 200 OK
+# - Response structure is correct
+# - No critical errors
+# - Basic functionality verified
+# - Ready for deeper testing
+#
+# Use Cases:
+# - After deployment (verify deployment succeeded)
+# - Before running expensive load tests
+# - In CI/CD pipeline as gate
+# - Quick health check
+#
+# Run: artillery run 00-smoke-testing.yml
+# Time: ~2 minutes
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Single phase: light load for quick validation
+    - duration: 120
+      arrivalRate: 2
+      name: "Smoke test - Light validation traffic"
+
+  # Strict thresholds - smoke tests must pass cleanly
+  ensure:
+    maxErrorRate: 0          # Zero errors tolerated
+    p95: 500                 # Response time must be reasonable
+    p99: 1000
+
+  http:
+    timeout: 10
+
+  variables:
+    productIds: [1, 2, 3]
+
+scenarios:
+  # Scenario 1: Verify homepage works
+  - name: "Homepage Smoke Test"
+    weight: 25
+    flow:
+      - get:
+          url: "/"
+          expect:
+            - statusCode: 200
+            - contentType: text/html
+          capture:
+            - header: "content-type"
+              as: "homepage_content_type"
+
+      - get:
+          url: "/api/home"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: title
+            - hasProperty: subtitle
+            - hasProperty: products
+          capture:
+            - json: "$.products"
+              as: "products"
+            - json: "$.title"
+              as: "title"
+
+  # Scenario 2: Verify product pages work
+  - name: "Product Page Smoke Test"
+    weight: 25
+    flow:
+      # Test each product ID
+      - get:
+          url: "/product/1"
+          expect:
+            - statusCode: 200
+            - contentType: text/html
+
+      - get:
+          url: "/api/product/1"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: id
+            - hasProperty: name
+            - hasProperty: price
+            - hasProperty: description
+          capture:
+            - json: "$.id"
+              as: "product_id"
+            - json: "$.price"
+              as: "product_price"
+
+      - get:
+          url: "/product/2"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/product/2"
+          expect:
+            - statusCode: 200
+            - hasProperty: id
+
+      - get:
+          url: "/product/3"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/product/3"
+          expect:
+            - statusCode: 200
+            - hasProperty: id
+
+  # Scenario 3: Verify facts page works
+  - name: "Facts Page Smoke Test"
+    weight: 25
+    flow:
+      - get:
+          url: "/facts"
+          expect:
+            - statusCode: 200
+            - contentType: text/html
+
+      - get:
+          url: "/api/facts"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: title
+            - hasProperty: facts
+          capture:
+            - json: "$.facts"
+              as: "facts_array"
+
+  # Scenario 4: Verify error handling (404 for invalid product)
+  - name: "Error Handling Smoke Test"
+    weight: 10
+    flow:
+      - get:
+          url: "/api/product/999"
+          expect:
+            - statusCode: 404
+            - contentType: json
+            - hasProperty: error
+
+  # Scenario 5: Complete user journey smoke test
+  - name: "Full Journey Smoke Test"
+    weight: 15
+    flow:
+      # User starts at homepage
+      - get:
+          url: "/"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/home"
+          expect:
+            - statusCode: 200
+
+      # User views facts
+      - get:
+          url: "/facts"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/facts"
+          expect:
+            - statusCode: 200
+
+      # User views a product
+      - get:
+          url: "/product/1"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/product/1"
+          expect:
+            - statusCode: 200
+
+      # User returns to homepage
+      - get:
+          url: "/"
+          expect:
+            - statusCode: 200
+
+  # SMOKE TESTING BEST PRACTICES:
+  #
+  # 1. When to Run Smoke Tests:
+  #    ✓ After every deployment
+  #    ✓ Before running expensive performance tests
+  #    ✓ As part of CI/CD pipeline
+  #    ✓ After configuration changes
+  #    ✓ When environment is restored
+  #    ✓ Before business hours (morning health check)
+  #
+  # 2. What to Include:
+  #    ✓ All critical user journeys
+  #    ✓ All major endpoints/pages
+  #    ✓ Authentication flow (if applicable)
+  #    ✓ Database connectivity
+  #    ✓ External API integrations
+  #    ✓ Error handling paths
+  #
+  # 3. What NOT to Include:
+  #    ✗ Performance testing (that's separate)
+  #    ✗ Edge cases (that's functional testing)
+  #    ✗ Load generation (keep it light)
+  #    ✗ Long-running operations
+  #
+  # 4. Pass/Fail Criteria:
+  #    - PASS: All requests return expected status codes
+  #    - PASS: All responses have correct structure
+  #    - PASS: No errors in application logs
+  #    - FAIL: Any endpoint returns error
+  #    - FAIL: Response structure is incorrect
+  #    - FAIL: Critical functionality broken
+  #
+  # 5. Integration with CI/CD:
+  #
+  #    Example GitHub Actions:
+  #    -----------------------
+  #    - name: Deploy to staging
+  #      run: ./deploy.sh staging
+  #
+  #    - name: Smoke test
+  #      run: artillery run 00-smoke-testing.yml
+  #      continue-on-error: false  # Block pipeline if smoke test fails
+  #
+  #    - name: Run full performance tests
+  #      if: success()  # Only run if smoke test passed
+  #      run: artillery run 01-load-testing.yml
+  #
+  # 6. Quick Health Check Script:
+  #
+  #    #!/bin/bash
+  #    # quick-smoke-test.sh
+  #    echo "Running smoke test..."
+  #    artillery run 00-smoke-testing.yml --quiet
+  #
+  #    if [ $? -eq 0 ]; then
+  #        echo "✓ Smoke test PASSED - System is healthy"
+  #        exit 0
+  #    else
+  #        echo "✗ Smoke test FAILED - Do not proceed with load tests"
+  #        exit 1
+  #    fi
+  #
+  # 7. Monitoring Integration:
+  #    - Set up alerts if smoke test fails
+  #    - Log smoke test results to monitoring system
+  #    - Track smoke test success rate over time
+  #    - Dashboard showing latest smoke test status

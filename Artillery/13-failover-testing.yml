@@ -1,0 +1,267 @@
+##############################################################################
+# FAILOVER TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Verify automatic failover mechanisms work correctly
+#
+# Failover testing validates that when a primary system fails, traffic
+# automatically switches to backup systems with minimal disruption.
+#
+# Test Characteristics:
+# - Continuous traffic during failover
+# - Measure failover time
+# - Verify no data loss
+# - Test failback to primary
+# - Multiple failover scenarios
+#
+# Expected Outcomes:
+# - Automatic failover within target time (e.g., < 30s)
+# - No request data loss
+# - Transparent failover (users may not notice)
+# - Successful failback to primary
+# - Health checks detect failures
+#
+# Requirements:
+# - Load balanced environment (2+ server instances)
+# - Health check configuration
+# - Automatic failover mechanism
+#
+# Setup for MorkuPage:
+# 1. Start two server instances:
+#    Terminal 1: PORT=3000 node server.js
+#    Terminal 2: PORT=3001 node server.js
+# 2. Configure load balancer (nginx, HAProxy, or AWS ALB)
+# 3. Point Artillery to load balancer URL
+#
+# Run: artillery run 13-failover-testing.yml
+##############################################################################
+
+config:
+  # Point this to your LOAD BALANCER, not individual servers
+  target: "http://localhost:8080"  # Change to your load balancer address
+
+  phases:
+    # Establish baseline with both servers healthy
+    - duration: 120
+      arrivalRate: 40
+      name: "Phase 1: Baseline - All servers healthy"
+
+    # FAILOVER EVENT: Manually kill primary server during this phase
+    # Kill server on port 3000, traffic should failover to port 3001
+    - duration: 180
+      arrivalRate: 40
+      name: "Phase 2: FAILOVER - Kill primary server now"
+
+    # Sustained load on backup server
+    - duration: 180
+      arrivalRate: 40
+      name: "Phase 3: Running on backup server"
+
+    # FAILBACK EVENT: Restart primary server during this phase
+    # Restart server on port 3000
+    - duration: 180
+      arrivalRate: 40
+      name: "Phase 4: FAILBACK - Restart primary server now"
+
+    # Verify load balancing across both servers
+    - duration: 120
+      arrivalRate: 40
+      name: "Phase 5: Both servers restored"
+
+  http:
+    timeout: 20
+
+  ensure:
+    maxErrorRate: 5  # Allow some errors during failover transitions
+
+  variables:
+    productIds: [1, 2, 3]
+
+  plugins:
+    metrics-by-endpoint: {}
+
+scenarios:
+  # Standard user workflows
+  - name: "Homepage Flow"
+    weight: 40
+    flow:
+      - get:
+          url: "/"
+          expect:
+            - statusCode: 200
+      - get:
+          url: "/api/home"
+          expect:
+            - statusCode: 200
+
+  - name: "Product Flow"
+    weight: 40
+    flow:
+      - get:
+          url: "/product/{{ $randomNumber(1, 3) }}"
+          expect:
+            - statusCode: 200
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+          expect:
+            - statusCode: 200
+
+  - name: "Facts Flow"
+    weight: 20
+    flow:
+      - get:
+          url: "/facts"
+          expect:
+            - statusCode: 200
+      - get:
+          url: "/api/facts"
+          expect:
+            - statusCode: 200
+
+  # FAILOVER TESTING GUIDE:
+  #
+  # Setup: Load Balancer Configuration
+  # ===================================
+  #
+  # Example Nginx Configuration:
+  # ----------------------------
+  # upstream morku_backend {
+  #     server localhost:3000 max_fails=3 fail_timeout=10s;
+  #     server localhost:3001 backup;  # Backup server
+  #     # Or use: server localhost:3001; for round-robin
+  # }
+  #
+  # server {
+  #     listen 8080;
+  #     location / {
+  #         proxy_pass http://morku_backend;
+  #         proxy_next_upstream error timeout http_502 http_503;
+  #         proxy_connect_timeout 5s;
+  #     }
+  # }
+  #
+  #
+  # Example HAProxy Configuration:
+  # ------------------------------
+  # frontend morku_front
+  #     bind *:8080
+  #     default_backend morku_servers
+  #
+  # backend morku_servers
+  #     balance roundrobin
+  #     option httpchk GET /
+  #     server server1 localhost:3000 check inter 2s fall 3 rise 2
+  #     server server2 localhost:3001 check inter 2s fall 3 rise 2 backup
+  #
+  #
+  # Test Execution Steps:
+  # =====================
+  #
+  # Step 1: Start both servers
+  #   Terminal 1: cd MorkuPage && PORT=3000 node server.js
+  #   Terminal 2: cd MorkuPage && PORT=3001 node server.js
+  #
+  # Step 2: Start load balancer
+  #   nginx -c /path/to/nginx.conf
+  #   # or
+  #   haproxy -f /path/to/haproxy.cfg
+  #
+  # Step 3: Start Artillery test
+  #   artillery run 13-failover-testing.yml
+  #
+  # Step 4: During "Phase 2" (FAILOVER), kill primary:
+  #   Kill the server on port 3000 (Ctrl+C in terminal 1)
+  #
+  # Step 5: During "Phase 4" (FAILBACK), restart primary:
+  #   Restart: PORT=3000 node server.js (in terminal 1)
+  #
+  # Step 6: Analyze results
+  #
+  #
+  # Metrics to Analyze:
+  # ===================
+  #
+  # 1. Failover Detection Time:
+  #    - Time from server kill to first health check failure
+  #    - Target: < 5 seconds (depends on health check interval)
+  #
+  # 2. Failover Completion Time:
+  #    - Time from detection to all traffic on backup
+  #    - Target: < 10 seconds
+  #
+  # 3. Error Rate During Failover:
+  #    - Percentage of failed requests during transition
+  #    - Target: < 1% (ideally 0%)
+  #    - Spike should be brief (< 10s)
+  #
+  # 4. Response Time Impact:
+  #    - Compare baseline vs. backup-only response times
+  #    - Should be similar if backup has same capacity
+  #
+  # 5. Failback Success:
+  #    - Time to reintegrate primary server
+  #    - No error spike when primary rejoins
+  #    - Load distributes correctly
+  #
+  # 6. Request Loss:
+  #    - Count of in-flight requests lost during failover
+  #    - Target: 0 (with proper connection draining)
+  #
+  #
+  # Advanced Failover Scenarios:
+  # =============================
+  #
+  # Scenario A: Database Failover
+  # ------------------------------
+  # If using primary/replica database:
+  # 1. Run test with DB read/writes
+  # 2. Promote replica to primary
+  # 3. Verify no data loss
+  # 4. Check replication lag handling
+  #
+  # Scenario B: Geographic Failover
+  # --------------------------------
+  # For multi-region deployments:
+  # 1. Run test against primary region
+  # 2. Fail over to secondary region
+  # 3. Measure cross-region latency impact
+  # 4. Verify data consistency across regions
+  #
+  # Scenario C: Partial Failover
+  # -----------------------------
+  # Test degraded mode:
+  # 1. Keep some instances of primary
+  # 2. Kill only subset of servers
+  # 3. Verify partial capacity reduction
+  # 4. No cascading failures
+  #
+  # Scenario D: Split-Brain Prevention
+  # -----------------------------------
+  # Test for split-brain issues:
+  # 1. Simulate network partition
+  # 2. Verify only one active primary
+  # 3. Check quorum-based decisions
+  # 4. Data consistency maintained
+  #
+  #
+  # Validation Checklist:
+  # =====================
+  # ✓ Health checks detect failures within target time
+  # ✓ Traffic automatically shifts to backup
+  # ✓ Error rate spike is minimal and brief
+  # ✓ Response times remain acceptable on backup
+  # ✓ No data loss during transition
+  # ✓ Failback succeeds without errors
+  # ✓ Load balances correctly after failback
+  # ✓ Alerts trigger appropriately
+  # ✓ Logs clearly show failover events
+  # ✓ Monitoring dashboards update correctly
+  #
+  #
+  # Common Issues Found:
+  # ====================
+  # - Health check interval too long (slow detection)
+  # - Connection draining not configured (lost requests)
+  # - Backup server undersized (performance degradation)
+  # - Session persistence breaks during failover
+  # - DNS TTL too long for DNS-based failover
+  # - Stateful connections not handled properly

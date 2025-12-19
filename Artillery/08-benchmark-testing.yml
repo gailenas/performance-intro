@@ -1,0 +1,187 @@
+##############################################################################
+# BENCHMARK TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Establish performance baselines and compare configurations
+#
+# Benchmark testing creates standardized, repeatable performance measurements
+# that can be used to:
+# - Establish performance baselines
+# - Compare different configurations
+# - Detect performance regressions
+# - Evaluate optimization impact
+# - Compare different environments
+#
+# Test Characteristics:
+# - Consistent, repeatable test conditions
+# - Standard workload patterns
+# - Detailed metrics collection
+# - Multiple run averaging
+#
+# Expected Outcomes:
+# - Baseline performance metrics
+# - Consistent results across runs
+# - Comparison data for optimizations
+#
+# Usage:
+# 1. Run baseline: artillery run 08-benchmark-testing.yml
+# 2. Save results: artillery run --output baseline.json 08-benchmark-testing.yml
+# 3. Make changes (code optimization, config changes, etc.)
+# 4. Run again: artillery run --output optimized.json 08-benchmark-testing.yml
+# 5. Compare: artillery report baseline.json && artillery report optimized.json
+#
+# Run: artillery run 08-benchmark-testing.yml --output benchmark-results.json
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Warm-up: Not measured, just primes caches and JIT
+    - duration: 60
+      arrivalRate: 10
+      name: "Warm-up (not measured)"
+
+    # Benchmark Run 1: Low load baseline
+    - duration: 180
+      arrivalRate: 20
+      name: "Benchmark - Low load (20 users/sec)"
+
+    # Cooldown between runs
+    - duration: 30
+      arrivalRate: 0
+      name: "Cooldown 1"
+
+    # Benchmark Run 2: Medium load baseline
+    - duration: 180
+      arrivalRate: 50
+      name: "Benchmark - Medium load (50 users/sec)"
+
+    # Cooldown between runs
+    - duration: 30
+      arrivalRate: 0
+      name: "Cooldown 2"
+
+    # Benchmark Run 3: High load baseline
+    - duration: 180
+      arrivalRate: 100
+      name: "Benchmark - High load (100 users/sec)"
+
+  # Strict performance requirements for benchmarking
+  ensure:
+    maxErrorRate: 0.1        # Very low error tolerance for clean benchmarks
+    p50: 100                 # Median response time
+    p95: 300                 # 95th percentile
+    p99: 600                 # 99th percentile
+
+  http:
+    timeout: 15
+
+  variables:
+    productIds: [1, 2, 3]
+
+  plugins:
+    metrics-by-endpoint:
+      # Track each endpoint separately for detailed benchmarks
+      stripQueryString: false
+
+scenarios:
+  # Benchmark Scenario 1: Homepage performance
+  - name: "Homepage Benchmark"
+    weight: 25
+    flow:
+      - get:
+          url: "/"
+          name: "GET_Homepage"
+      - get:
+          url: "/api/home"
+          name: "GET_API_Home"
+
+  # Benchmark Scenario 2: Product detail performance
+  - name: "Product Detail Benchmark"
+    weight: 25
+    flow:
+      - get:
+          url: "/product/1"
+          name: "GET_Product_Page"
+      - get:
+          url: "/api/product/1"
+          name: "GET_API_Product"
+
+  # Benchmark Scenario 3: Facts page performance
+  - name: "Facts Page Benchmark"
+    weight: 25
+    flow:
+      - get:
+          url: "/facts"
+          name: "GET_Facts_Page"
+      - get:
+          url: "/api/facts"
+          name: "GET_API_Facts"
+
+  # Benchmark Scenario 4: Mixed workload performance
+  - name: "Mixed Workload Benchmark"
+    weight: 25
+    flow:
+      - get:
+          url: "/"
+          name: "GET_Homepage"
+      - get:
+          url: "/api/home"
+          name: "GET_API_Home"
+      - get:
+          url: "/product/2"
+          name: "GET_Product_Page"
+      - get:
+          url: "/api/product/2"
+          name: "GET_API_Product"
+      - get:
+          url: "/facts"
+          name: "GET_Facts_Page"
+      - get:
+          url: "/api/facts"
+          name: "GET_API_Facts"
+
+  # BENCHMARK ANALYSIS GUIDE:
+  #
+  # 1. Establishing Baselines:
+  #    Run this test 3-5 times to establish consistent baseline:
+  #    - artillery run --output run1.json 08-benchmark-testing.yml
+  #    - artillery run --output run2.json 08-benchmark-testing.yml
+  #    - artillery run --output run3.json 08-benchmark-testing.yml
+  #    Average the results to get stable baseline metrics
+  #
+  # 2. Key Metrics to Track:
+  #    - Requests per second (RPS)
+  #    - Response times: min, median (p50), p95, p99, max
+  #    - Error rate
+  #    - Throughput (bytes/sec)
+  #    - CPU utilization
+  #    - Memory usage
+  #    - Database query time (if instrumented)
+  #
+  # 3. Comparison Testing:
+  #    After making changes, run benchmark again:
+  #    - Code optimizations: "Does the new algorithm perform better?"
+  #    - Configuration changes: "Is the new cache size more effective?"
+  #    - Infrastructure changes: "Does the new server perform better?"
+  #    - Different environments: "How does staging compare to production?"
+  #
+  # 4. Performance Regression Detection:
+  #    Integrate into CI/CD pipeline:
+  #    - Run benchmark on each major release
+  #    - Compare to previous release baseline
+  #    - Alert if performance degrades > 10%
+  #    - Example: "v2.1 p95 response time: 350ms (baseline: 280ms) - REGRESSION"
+  #
+  # 5. Optimization Validation:
+  #    Before optimization:
+  #      - GET_API_Home: p50=120ms, p95=280ms, p99=450ms
+  #    After optimization (added caching):
+  #      - GET_API_Home: p50=45ms, p95=95ms, p99=180ms
+  #    Result: 62% improvement in median, 66% improvement in p95
+  #
+  # 6. Environment Comparison:
+  #    Development: p95=450ms, RPS=85
+  #    Staging:     p95=320ms, RPS=120
+  #    Production:  p95=180ms, RPS=250
+  #    Shows production optimization (CDN, load balancing) is effective

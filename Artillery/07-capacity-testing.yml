@@ -1,0 +1,182 @@
+##############################################################################
+# CAPACITY TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Determine maximum capacity before performance degrades
+#
+# Capacity testing identifies the maximum number of users or transactions
+# the system can handle while still meeting performance requirements.
+#
+# Test Characteristics:
+# - Systematic increase in load
+# - Precise measurement at each level
+# - Identification of capacity ceiling
+# - Performance threshold monitoring
+#
+# Expected Outcomes:
+# - Maximum concurrent users supported
+# - Maximum transactions per second
+# - Resource saturation points
+# - Performance degradation threshold
+#
+# This test helps answer:
+# - "How many users can we support?"
+# - "What's our peak capacity?"
+# - "When should we scale up?"
+#
+# Run: artillery run 07-capacity-testing.yml
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Baseline - 10 users/sec
+    - duration: 120
+      arrivalRate: 10
+      name: "Capacity test - 10 users/sec"
+
+    # Increment 1: 25 users/sec
+    - duration: 120
+      arrivalRate: 25
+      name: "Capacity test - 25 users/sec"
+
+    # Increment 2: 40 users/sec
+    - duration: 120
+      arrivalRate: 40
+      name: "Capacity test - 40 users/sec"
+
+    # Increment 3: 55 users/sec
+    - duration: 120
+      arrivalRate: 55
+      name: "Capacity test - 55 users/sec"
+
+    # Increment 4: 70 users/sec
+    - duration: 120
+      arrivalRate: 70
+      name: "Capacity test - 70 users/sec"
+
+    # Increment 5: 85 users/sec
+    - duration: 120
+      arrivalRate: 85
+      name: "Capacity test - 85 users/sec"
+
+    # Increment 6: 100 users/sec
+    - duration: 120
+      arrivalRate: 100
+      name: "Capacity test - 100 users/sec"
+
+    # Increment 7: 125 users/sec
+    - duration: 120
+      arrivalRate: 125
+      name: "Capacity test - 125 users/sec"
+
+    # Increment 8: 150 users/sec
+    - duration: 120
+      arrivalRate: 150
+      name: "Capacity test - 150 users/sec"
+
+    # Increment 9: 175 users/sec
+    - duration: 120
+      arrivalRate: 175
+      name: "Capacity test - 175 users/sec"
+
+    # Increment 10: 200 users/sec
+    - duration: 120
+      arrivalRate: 200
+      name: "Capacity test - 200 users/sec"
+
+    # Increment 11: 250 users/sec
+    - duration: 120
+      arrivalRate: 250
+      name: "Capacity test - 250 users/sec"
+
+    # Increment 12: 300 users/sec
+    - duration: 120
+      arrivalRate: 300
+      name: "Capacity test - 300 users/sec"
+
+  # Performance SLA thresholds
+  ensure:
+    maxErrorRate: 2          # Capacity is exceeded when errors > 2%
+    p95: 500                 # Capacity is exceeded when p95 > 500ms
+    p99: 1500                # Capacity is exceeded when p99 > 1500ms
+
+  http:
+    timeout: 20
+
+  variables:
+    productIds: [1, 2, 3]
+
+  plugins:
+    metrics-by-endpoint: {}
+
+scenarios:
+  # Realistic user workflow for capacity measurement
+  - name: "Standard User Journey"
+    weight: 70
+    flow:
+      - get:
+          url: "/"
+      - get:
+          url: "/api/home"
+      - think: 2
+      - get:
+          url: "/product/{{ $randomNumber(1, 3) }}"
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+
+  # API-heavy workflow
+  - name: "API-Heavy Usage"
+    weight: 20
+    flow:
+      - get:
+          url: "/api/home"
+      - get:
+          url: "/api/product/1"
+      - get:
+          url: "/api/product/2"
+      - get:
+          url: "/api/facts"
+
+  # Quick bounces
+  - name: "Quick Visit"
+    weight: 10
+    flow:
+      - get:
+          url: "/"
+      - get:
+          url: "/api/home"
+
+  # CAPACITY ANALYSIS INSTRUCTIONS:
+  #
+  # After running this test, analyze the results to determine capacity:
+  #
+  # 1. Response Time Analysis:
+  #    - Find the load level where p95 exceeds 500ms
+  #    - Find the load level where p99 exceeds 1500ms
+  #    - Example: "At 150 users/sec, p95=480ms (OK), p99=1200ms (OK)"
+  #              "At 175 users/sec, p95=650ms (EXCEEDED), p99=1800ms (EXCEEDED)"
+  #    - Conclusion: Capacity is ~150-175 users/sec
+  #
+  # 2. Error Rate Analysis:
+  #    - Find the load level where errors exceed 2%
+  #    - Example: "At 200 users/sec, error rate = 0.5% (OK)"
+  #              "At 250 users/sec, error rate = 3.2% (EXCEEDED)"
+  #    - Conclusion: Error capacity is ~200-250 users/sec
+  #
+  # 3. Resource Analysis:
+  #    - Monitor CPU, memory, network at each level
+  #    - Find where resources hit 80% utilization
+  #    - Example: "At 175 users/sec, CPU = 85% (approaching limit)"
+  #
+  # 4. Determine Final Capacity:
+  #    - Take the MINIMUM of all capacity measurements
+  #    - Apply 20% safety margin
+  #    - Example: Min(150, 200, 175) = 150 users/sec
+  #              With 20% margin: 150 * 0.8 = 120 users/sec
+  #    - Recommendation: "System capacity: 120 users/sec sustained"
+  #
+  # 5. Capacity Planning:
+  #    - If current traffic is 60 users/sec, you have 2x headroom
+  #    - If projected growth is 15%/year, you need to scale in 5 years
+  #    - Document: "Current: 60 users/sec, Capacity: 120 users/sec, Headroom: 2x"

@@ -1,0 +1,207 @@
+##############################################################################
+# OVERPOWERED VEG STORE - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Extreme stress test with multiple users buying ALL products
+#
+# This test simulates an intense shopping scenario where authenticated users
+# purchase the entire product catalog simultaneously. It tests:
+# - System capacity under maximum purchase load
+# - Authentication token reuse across multiple purchases
+# - Purchase API handling rapid sequential transactions
+# - Database write performance under heavy load
+# - Complete shopping cart checkout simulation
+#
+# Test Characteristics:
+# - Every user logs in once
+# - Every user purchases ALL 4 products in sequence
+# - Aggressive ramp-up to simulate flash sale scenarios
+# - Tests complete transaction flow for entire catalog
+#
+# Products Purchased Per User:
+# - Product 1: 1 Carrot ($1.50)
+# - Product 2: 2 Carrots ($2.50)
+# - Product 3: Carrots & Aubergine Bundle ($5.00)
+# - Product 4: Premium Parsnip ($3.50) - Requires authentication
+# Total: $12.50 per user
+#
+# Expected Outcomes:
+# - System handles bulk purchase scenarios
+# - No purchase data loss under heavy concurrent writes
+# - Proper purchase count tracking
+# - Authentication tokens remain valid throughout session
+# - All transactions complete successfully
+#
+# Run: artillery run 999-overpowered-veg-store.yml
+# Report: artillery run --output overpowered.json 999-overpowered-veg-store.yml && artillery report overpowered.json
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Quick ramp-up to simulate flash sale
+    - duration: 30
+      arrivalRate: 5
+      rampTo: 25
+      name: "Flash sale ramp-up"
+
+    # Sustained heavy load
+    - duration: 90
+      arrivalRate: 25
+      name: "Peak shopping - Everyone buying everything"
+
+    # Extreme burst
+    - duration: 60
+      arrivalRate: 25
+      rampTo: 50
+      name: "Overpowered mode - Maximum concurrent purchases"
+
+    # Sustained extreme
+    - duration: 60
+      arrivalRate: 50
+      name: "Sustained extreme - Total shopping chaos"
+
+    # Cool-down
+    - duration: 30
+      arrivalRate: 50
+      rampTo: 10
+      name: "Cool-down"
+
+  # Performance thresholds (more lenient due to extreme load)
+  ensure:
+    maxErrorRate: 5          # Allow 5% error rate under extreme load
+    p95: 1500                # 95th percentile response time < 1.5s
+    p99: 3000                # 99th percentile response time < 3s
+
+  # HTTP configuration
+  http:
+    timeout: 15              # 15 second timeout for heavy load
+
+  # Variables for test data
+  variables:
+    username: "admin"
+    password: "admin"
+
+scenarios:
+  # Main scenario: Buy ALL 4 products (100% of users)
+  - name: "Complete Catalog Purchase - All Products"
+    weight: 100
+    flow:
+      # Step 1: Login and capture token
+      - post:
+          url: "/api/login"
+          json:
+            username: "{{ username }}"
+            password: "{{ password }}"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: token
+
+      - think: 1
+
+      # PRODUCT 1: 1 Carrot
+      - get:
+          url: "/api/product/1"
+          capture:
+            - json: "$.id"
+              as: "product1Id"
+            - json: "$.name"
+              as: "product1Name"
+            - json: "$.price"
+              as: "product1Price"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+      - post:
+          url: "/api/purchase"
+          json:
+            productId: "{{ product1Id }}"
+            productName: "{{ product1Name }}"
+            price: "{{ product1Price }}"
+          expect:
+            - statusCode: 200
+            - hasProperty: success
+
+      - think: 0.5
+
+      # PRODUCT 2: 2 Carrots
+      - get:
+          url: "/api/product/2"
+          capture:
+            - json: "$.id"
+              as: "product2Id"
+            - json: "$.name"
+              as: "product2Name"
+            - json: "$.price"
+              as: "product2Price"
+          expect:
+            - statusCode: 200
+
+      - post:
+          url: "/api/purchase"
+          json:
+            productId: "{{ product2Id }}"
+            productName: "{{ product2Name }}"
+            price: "{{ product2Price }}"
+          expect:
+            - statusCode: 200
+
+      - think: 0.5
+
+      # PRODUCT 3: Carrots & Aubergine Bundle
+      - get:
+          url: "/api/product/3"
+          capture:
+            - json: "$.id"
+              as: "product3Id"
+            - json: "$.name"
+              as: "product3Name"
+            - json: "$.price"
+              as: "product3Price"
+          expect:
+            - statusCode: 200
+
+      - post:
+          url: "/api/purchase"
+          json:
+            productId: "{{ product3Id }}"
+            productName: "{{ product3Name }}"
+            price: "{{ product3Price }}"
+          expect:
+            - statusCode: 200
+
+      - think: 0.5
+
+      # PRODUCT 4: Premium Parsnip (authenticated)
+      - get:
+          url: "/api/product/parsnip"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          capture:
+            - json: "$.id"
+              as: "parsnipId"
+            - json: "$.name"
+              as: "parsnipName"
+            - json: "$.price"
+              as: "parsnipPrice"
+          expect:
+            - statusCode: 200
+            - hasProperty: exclusive
+
+      - post:
+          url: "/api/purchase"
+          json:
+            productId: "{{ parsnipId }}"
+            productName: "{{ parsnipName }}"
+            price: "{{ parsnipPrice }}"
+          expect:
+            - statusCode: 200
+            - hasProperty: success
+            - hasProperty: purchaseCount
+
+      - think: 1  # Brief pause after completing full catalog purchase

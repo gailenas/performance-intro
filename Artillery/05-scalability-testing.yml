@@ -1,0 +1,152 @@
+##############################################################################
+# SCALABILITY TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Evaluate system's ability to scale with increasing resources
+#
+# Scalability testing measures how well the system handles growth by:
+# - Testing with incrementally increasing load levels
+# - Measuring performance at each level
+# - Identifying scalability limits
+# - Validating horizontal/vertical scaling effectiveness
+#
+# Test Characteristics:
+# - Multiple distinct load levels
+# - Measurement of throughput vs. response time
+# - Resource utilization tracking
+# - Identify linear vs. degraded scaling
+#
+# Expected Outcomes:
+# - Identify optimal scaling configuration
+# - Understand resource-to-performance ratio
+# - Determine if system scales linearly
+# - Find point of diminishing returns
+#
+# Usage: Run this test multiple times with different configurations:
+# - 1 server instance
+# - 2 server instances (load balanced)
+# - 4 server instances (load balanced)
+# Compare results to measure scaling efficiency
+#
+# Run: artillery run 05-scalability-testing.yml
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Level 1: Baseline (10 users/sec) - Single user simulation
+    - duration: 180
+      arrivalRate: 10
+      name: "Scalability Level 1 - 10 users/sec (Baseline)"
+
+    # Measurement pause
+    - duration: 30
+      arrivalRate: 0
+      name: "Pause - Metrics collection 1"
+
+    # Level 2: 2x baseline (20 users/sec)
+    - duration: 180
+      arrivalRate: 20
+      name: "Scalability Level 2 - 20 users/sec (2x)"
+
+    # Measurement pause
+    - duration: 30
+      arrivalRate: 0
+      name: "Pause - Metrics collection 2"
+
+    # Level 3: 5x baseline (50 users/sec)
+    - duration: 180
+      arrivalRate: 50
+      name: "Scalability Level 3 - 50 users/sec (5x)"
+
+    # Measurement pause
+    - duration: 30
+      arrivalRate: 0
+      name: "Pause - Metrics collection 3"
+
+    # Level 4: 10x baseline (100 users/sec)
+    - duration: 180
+      arrivalRate: 100
+      name: "Scalability Level 4 - 100 users/sec (10x)"
+
+    # Measurement pause
+    - duration: 30
+      arrivalRate: 0
+      name: "Pause - Metrics collection 4"
+
+    # Level 5: 20x baseline (200 users/sec)
+    - duration: 180
+      arrivalRate: 200
+      name: "Scalability Level 5 - 200 users/sec (20x)"
+
+    # Measurement pause
+    - duration: 30
+      arrivalRate: 0
+      name: "Pause - Metrics collection 5"
+
+    # Level 6: 50x baseline (500 users/sec)
+    - duration: 180
+      arrivalRate: 500
+      name: "Scalability Level 6 - 500 users/sec (50x)"
+
+  http:
+    timeout: 20
+
+  # Enable detailed metrics for scalability analysis
+  ensure:
+    maxErrorRate: 5  # Allow some errors at high scale to measure limits
+
+  variables:
+    productIds: [1, 2, 3]
+
+  plugins:
+    metrics-by-endpoint: {}
+
+scenarios:
+  # Standard user workflow for scalability measurement
+  - name: "Standard User Flow"
+    weight: 100
+    flow:
+      - get:
+          url: "/"
+      - get:
+          url: "/api/home"
+      - think: 2
+      - get:
+          url: "/product/{{ $randomNumber(1, 3) }}"
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+
+  # Instructions for scalability analysis:
+  #
+  # After running this test, analyze:
+  #
+  # 1. Throughput Scalability
+  #    - Plot: Load level (users/sec) vs. Actual throughput (requests/sec)
+  #    - Ideal: Linear relationship
+  #    - Reality: May plateau or degrade at high levels
+  #
+  # 2. Response Time Scalability
+  #    - Plot: Load level vs. P95/P99 response times
+  #    - Good: Response times remain relatively flat
+  #    - Bad: Exponential increase at certain thresholds
+  #
+  # 3. Resource Efficiency
+  #    - Measure CPU, memory, network at each level
+  #    - Calculate: Throughput per CPU core
+  #    - Identify: Resource bottlenecks (CPU-bound vs. I/O-bound)
+  #
+  # 4. Error Rate Progression
+  #    - Plot: Load level vs. Error rate
+  #    - Identify: Load level where errors begin
+  #
+  # 5. Scaling Recommendations
+  #    - If linear scaling: Can add more resources
+  #    - If plateau: Identify bottleneck (database, network, etc.)
+  #    - If degradation: May need architectural changes
+  #
+  # 6. Run test variants:
+  #    - Single instance (baseline)
+  #    - Load balanced 2 instances (should handle ~2x)
+  #    - Load balanced 4 instances (should handle ~4x)
+  #    - Compare actual vs. theoretical scaling

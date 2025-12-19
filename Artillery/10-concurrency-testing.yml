@@ -1,0 +1,188 @@
+##############################################################################
+# CONCURRENCY TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Test system behavior under simultaneous user access
+#
+# Concurrency testing focuses on issues that arise when multiple users
+# access the same resources simultaneously:
+# - Race conditions
+# - Deadlocks
+# - Data corruption
+# - Thread safety issues
+# - Resource contention
+# - Lock contention
+#
+# Test Characteristics:
+# - High simultaneous users
+# - Focused on same resources
+# - Minimal think time (maximize concurrency)
+# - Operations that modify shared state
+#
+# Expected Outcomes:
+# - No data corruption
+# - No deadlocks or hangs
+# - Proper transaction isolation
+# - Correct concurrent operation handling
+#
+# Run: artillery run 10-concurrency-testing.yml
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Phase 1: Concurrent bursts - many users hitting same endpoint simultaneously
+    - duration: 120
+      arrivalRate: 100
+      name: "Concurrent burst - 100 simultaneous users"
+
+    - duration: 120
+      arrivalRate: 200
+      name: "Higher concurrency - 200 simultaneous users"
+
+    - duration: 120
+      arrivalRate: 500
+      name: "Extreme concurrency - 500 simultaneous users"
+
+    # Phase 2: Sustained high concurrency
+    - duration: 300
+      arrivalRate: 300
+      name: "Sustained high concurrency"
+
+  http:
+    timeout: 30
+
+  variables:
+    productIds: [1, 2, 3]
+
+  ensure:
+    maxErrorRate: 1
+    p95: 1000
+    p99: 2000
+
+scenarios:
+  # Scenario 1: Everyone hits the same product (maximum contention)
+  - name: "Same Product Concurrency"
+    weight: 30
+    flow:
+      # No think time - maximize concurrency
+      - get:
+          url: "/api/product/1"
+          # Everyone requests product 1 simultaneously
+          expect:
+            - statusCode: 200
+            - hasProperty: id
+            - hasProperty: name
+      - get:
+          url: "/api/product/1"
+          # Immediate second request to same resource
+
+  # Scenario 2: Concurrent home page requests (cache contention)
+  - name: "Homepage Concurrency"
+    weight: 25
+    flow:
+      - get:
+          url: "/api/home"
+          expect:
+            - statusCode: 200
+            - hasProperty: products
+      - get:
+          url: "/api/home"
+          # Repeated access without delay
+
+  # Scenario 3: Rapid-fire API calls (connection pool contention)
+  - name: "Rapid API Calls"
+    weight: 25
+    flow:
+      - loop:
+          - get:
+              url: "/api/product/{{ $randomNumber(1, 3) }}"
+        count: 5  # 5 rapid requests with no delays
+
+  # Scenario 4: Mixed concurrent operations
+  - name: "Mixed Concurrent Operations"
+    weight: 20
+    flow:
+      - get:
+          url: "/api/home"
+      - get:
+          url: "/api/product/1"
+      - get:
+          url: "/api/facts"
+      - get:
+          url: "/api/product/2"
+      # No think time between requests
+
+  # CONCURRENCY TESTING FOCUS AREAS:
+  #
+  # 1. Database Concurrency:
+  #    Issues to watch for:
+  #    - Deadlocks in database transactions
+  #    - Lock timeout errors
+  #    - Transaction isolation violations
+  #    - Dirty reads, phantom reads
+  #    - Connection pool exhaustion
+  #
+  #    Example problems:
+  #    - "Error: deadlock detected" in logs
+  #    - "Lock wait timeout exceeded" errors
+  #    - Data inconsistency (prices change mid-transaction)
+  #
+  # 2. Application-Level Concurrency:
+  #    Issues to watch for:
+  #    - Race conditions in shared variables
+  #    - Thread safety violations
+  #    - Cache coherence issues
+  #    - Session state corruption
+  #
+  #    Example problems:
+  #    - User A sees User B's cart
+  #    - Counter values are incorrect
+  #    - Shared data structure corruption
+  #
+  # 3. Resource Contention:
+  #    Monitor:
+  #    - Database connection pool utilization
+  #    - Thread pool exhaustion
+  #    - File handle contention
+  #    - Memory allocation contention
+  #
+  #    Symptoms:
+  #    - "No connection available" errors
+  #    - Thread pool queue buildup
+  #    - Increased response time variance
+  #
+  # 4. Testing Strategy for Write Operations:
+  #    For a real e-commerce app with writes, test:
+  #
+  #    Concurrent cart operations:
+  #    - POST /api/cart/add (100 users add same product simultaneously)
+  #    - Verify: Stock count decrements correctly
+  #    - Verify: No overselling (stock doesn't go negative)
+  #
+  #    Concurrent checkout:
+  #    - POST /api/checkout (50 users checkout last item)
+  #    - Verify: Only one succeeds, others get "out of stock"
+  #    - Verify: No duplicate orders
+  #
+  #    Concurrent updates:
+  #    - PUT /api/user/profile (same user, multiple tabs)
+  #    - Verify: Last write wins OR optimistic locking
+  #    - Verify: No partial updates
+  #
+  # 5. Validation Checklist:
+  #    ✓ No deadlock errors
+  #    ✓ No race condition errors
+  #    ✓ Data consistency maintained
+  #    ✓ All concurrent requests complete (no hangs)
+  #    ✓ Connection pools don't exhaust
+  #    ✓ Response times reasonable under concurrency
+  #    ✓ Error messages are appropriate (not crashes)
+  #    ✓ System recovers after concurrent spike
+  #
+  # 6. Tools to Use Alongside Artillery:
+  #    - Database query logs (find deadlocks)
+  #    - Application thread dumps
+  #    - Connection pool metrics
+  #    - Lock contention profilers
+  #    - Memory profilers (for race conditions)

@@ -1,0 +1,109 @@
+##############################################################################
+# STRESS TESTING - MorkuPage Carrot Shop
+##############################################################################
+# Purpose: Push the system beyond normal load to identify breaking points
+#
+# Stress testing increases load progressively until the system shows signs
+# of degradation or failure. This helps identify:
+# - Maximum capacity before failure
+# - How the system fails under extreme load
+# - Resource bottlenecks
+# - Recovery behavior after stress
+#
+# Test Characteristics:
+# - Aggressive ramp-up beyond normal capacity
+# - Push to failure or severe degradation
+# - Monitor error rates and response times
+# - Observe system recovery
+#
+# Expected Outcomes:
+# - Identify maximum sustainable load
+# - System degrades gracefully (doesn't crash)
+# - Errors are handled properly
+# - System recovers after load reduction
+#
+# Run: artillery run 02-stress-testing.yml
+##############################################################################
+
+config:
+  target: "http://localhost:3000"
+
+  phases:
+    # Start with normal load
+    - duration: 60
+      arrivalRate: 20
+      name: "Baseline - Normal load"
+
+    # Aggressively increase load: 20 -> 100 users/sec over 2 minutes
+    - duration: 120
+      arrivalRate: 20
+      rampTo: 100
+      name: "Stress ramp-up - Increasing beyond capacity"
+
+    # Push harder: 100 -> 200 users/sec over 2 minutes
+    - duration: 120
+      arrivalRate: 100
+      rampTo: 200
+      name: "Heavy stress - Doubling the load"
+
+    # Extreme stress: 200 -> 500 users/sec over 2 minutes
+    - duration: 120
+      arrivalRate: 200
+      rampTo: 500
+      name: "Extreme stress - Maximum pressure"
+
+    # Maintain peak stress for 1 minute
+    - duration: 60
+      arrivalRate: 500
+      name: "Peak stress - Sustained extreme load"
+
+    # Recovery observation: Rapid decrease to normal
+    - duration: 60
+      arrivalRate: 500
+      rampTo: 20
+      name: "Recovery phase - Returning to normal"
+
+    # Monitor recovery
+    - duration: 120
+      arrivalRate: 20
+      name: "Recovery monitoring - System stabilization"
+
+  http:
+    timeout: 30  # Longer timeout for stressed system
+
+  variables:
+    productIds: [1, 2, 3]
+
+scenarios:
+  # Simplified scenario focusing on most resource-intensive operations
+  - name: "Heavy API Load"
+    weight: 70
+    flow:
+      - get:
+          url: "/api/home"
+      - get:
+          url: "/api/product/{{ $randomNumber(1, 3) }}"
+      - get:
+          url: "/api/facts"
+
+  # Page rendering stress
+  - name: "Page Rendering Stress"
+    weight: 20
+    flow:
+      - get:
+          url: "/"
+      - get:
+          url: "/product/{{ $randomNumber(1, 3) }}"
+
+  # Mixed load
+  - name: "Mixed Heavy Operations"
+    weight: 10
+    flow:
+      - loop:
+          - get:
+              url: "/api/home"
+          - get:
+              url: "/api/product/{{ $randomNumber(1, 3) }}"
+          - get:
+              url: "/api/facts"
+        count: 3  # Repeated calls to increase stress
